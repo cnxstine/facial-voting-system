@@ -1,0 +1,248 @@
+{% extends 'layout.html' %}
+{% block title %}System Health & Settings - Raspberry Pi Zero 2W based Voting System using Facial Recognition{% endblock %}
+
+{% block content %}
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+    <div>
+        <h1 style="font-size: 2rem; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 4px;">System Health & Diagnostics</h1>
+        <p style="color: var(--text-secondary); font-size: 0.95rem;">Real-time resource utilization, camera telemetry, configurations, and hot-backups.</p>
+    </div>
+</div>
+
+<!-- Main 2-column layout -->
+<div class="metrics-row-equal">
+    <!-- Telemetry & Resource Chart -->
+    <div class="glass-card" style="display: flex; flex-direction: column; gap: 20px;">
+        <h3 style="font-weight: 700;"><i class="fa-solid fa-gauge-high" style="color: var(--accent-blue); margin-right: 8px;"></i>Live System Telemetry</h3>
+        
+        <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 15px;">
+            <div style="background: rgba(255,255,255,0.02); padding: 16px; border-radius: 10px; border: 1px solid var(--border-color);">
+                <div style="font-size: 0.85rem; color: var(--text-secondary); text-transform: uppercase;">Camera Framerate</div>
+                <div style="font-size: 1.5rem; font-weight: 700; color: var(--accent-blue);" id="telemetry-fps">0.0 FPS</div>
+            </div>
+            <div style="background: rgba(255,255,255,0.02); padding: 16px; border-radius: 10px; border: 1px solid var(--border-color);">
+                <div style="font-size: 0.85rem; color: var(--text-secondary); text-transform: uppercase;">Database Latency</div>
+                <div style="font-size: 1.5rem; font-weight: 700; color: var(--accent-purple);" id="telemetry-db">0.0 ms</div>
+            </div>
+            <div style="background: rgba(255,255,255,0.02); padding: 16px; border-radius: 10px; border: 1px solid var(--border-color);">
+                <div style="font-size: 0.85rem; color: var(--text-secondary); text-transform: uppercase;">Event Queue Delay</div>
+                <div style="font-size: 1.5rem; font-weight: 700; color: var(--accent-success);" id="telemetry-queue">0.000s</div>
+            </div>
+            <div style="background: rgba(255,255,255,0.02); padding: 16px; border-radius: 10px; border: 1px solid var(--border-color);">
+                <div style="font-size: 0.85rem; color: var(--text-secondary); text-transform: uppercase;">Inference Latency</div>
+                <div style="font-size: 1.5rem; font-weight: 700; color: var(--text-primary);" id="telemetry-inference">0.0 ms</div>
+            </div>
+        </div>
+
+        <div class="chart-wrapper" style="height: 200px;">
+            <canvas id="resourceChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Threshold & Configuration settings -->
+    <div class="glass-card">
+        <h3 style="font-weight: 700; margin-bottom: 20px;"><i class="fa-solid fa-sliders" style="color: var(--accent-purple); margin-right: 8px;"></i>Configurable Thresholds</h3>
+        
+        <form action="/admin/change_settings" method="POST">
+            <div class="form-group">
+                <label for="recognition_threshold">LBPH Accept Threshold (Distance - lower is stricter)</label>
+                <input type="number" step="1.0" id="recognition_threshold" name="recognition_threshold" class="form-control" value="{{ settings.recognition_threshold }}" required>
+                <small style="color: var(--text-secondary); display: block; margin-top: 4px;">Recommended: 45.0 - 55.0. Match will succeed if prediction distance is below this.</small>
+            </div>
+
+            <div class="form-group">
+                <label for="uncertain_threshold">LBPH Uncertain Threshold (Distance)</label>
+                <input type="number" step="1.0" id="uncertain_threshold" name="uncertain_threshold" class="form-control" value="{{ settings.uncertain_threshold }}" required>
+                <small style="color: var(--text-secondary); display: block; margin-top: 4px;">Recommended: 70.0 - 80.0. Distances between Accept and Uncertain prompt user retries.</small>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 30px;">
+                <label for="blur_threshold">Liveness Blur Threshold (Laplacian Variance)</label>
+                <input type="number" step="1.0" id="blur_threshold" name="blur_threshold" class="form-control" value="{{ settings.blur_threshold }}" required>
+                <small style="color: var(--text-secondary); display: block; margin-top: 4px;">Recommended: 60.0 - 90.0. Frames with variance below this are blocked as photo attacks.</small>
+            </div>
+
+            <button type="submit" class="btn btn-primary" style="width: 100%;">
+                <i class="fa-solid fa-floppy-disk" style="margin-right: 8px;"></i>Save Configurations
+            </button>
+        </form>
+    </div>
+</div>
+
+<!-- Backups Panel -->
+<div class="glass-card" style="margin-top: 24px; box-shadow: var(--shadow-blue); border-color: rgba(0, 240, 255, 0.15);">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+        <h3 style="font-weight: 700;">
+            <i class="fa-solid fa-box-archive" style="color: var(--accent-blue); margin-right: 10px;"></i>Backup & Recovery Framework
+        </h3>
+        <button class="btn btn-primary" onclick="createSystemBackup()">
+            <i class="fa-solid fa-plus" style="margin-right: 6px;"></i>Create New Backup
+        </button>
+    </div>
+
+    <!-- Backup list table -->
+    <div class="table-container">
+        {% if backups %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Backup Name</th>
+                        <th>Created Timestamp</th>
+                        <th>File Size</th>
+                        <th style="text-align: right;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for backup in backups %}
+                        <tr>
+                            <td style="font-weight: 600;"><i class="fa-regular fa-file-zipper" style="color: var(--accent-blue); margin-right: 8px;"></i>{{ backup.name }}</td>
+                            <td>{{ backup.date }}</td>
+                            <td style="color: var(--text-secondary);">{{ (backup.size_bytes / 1024) | round(1) }} KB</td>
+                            <td style="text-align: right;">
+                                <button class="btn btn-secondary" onclick="restoreSystemBackup('{{ backup.name }}')" style="padding: 6px 12px; font-size: 0.8rem;">
+                                    <i class="fa-solid fa-arrows-spin" style="margin-right: 4px;"></i>Restore
+                                </button>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <div style="text-align: center; padding: 40px 20px; color: var(--text-secondary);">
+                <p>No system backups found in `data/backups/`. Create a backup to protect voter records.</p>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    let resourceChart = null;
+    let systemPollInterval = null;
+    const cpuHistory = Array(20).fill(0);
+    const ramHistory = Array(20).fill(0);
+    const chartLabels = Array(20).fill('');
+
+    function initResourceChart() {
+        const ctx = document.getElementById('resourceChart').getContext('2d');
+        resourceChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels: chartLabels,
+                datasets: [
+                    {
+                        label: 'CPU Usage (%)',
+                        data: cpuHistory,
+                        borderColor: '#00f0ff',
+                        backgroundColor: 'rgba(0, 240, 255, 0.05)',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        fill: true,
+                        tension: 0.3
+                    },
+                    {
+                        label: 'RAM Usage (%)',
+                        data: ramHistory,
+                        borderColor: '#9d4edd',
+                        backgroundColor: 'rgba(157, 78, 221, 0.05)',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        fill: true,
+                        tension: 0.3
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { labels: { color: '#a0aec0' } }
+                },
+                scales: {
+                    y: {
+                        min: 0,
+                        max: 100,
+                        ticks: { color: '#a0aec0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.05)' }
+                    },
+                    x: {
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+    }
+
+    async function pollSystemStats() {
+        try {
+            const res = await fetch('/api/metrics');
+            const data = await res.json();
+
+            // Update tiles
+            document.getElementById('telemetry-fps').textContent = `${data.system.camera_fps} FPS`;
+            document.getElementById('telemetry-db').textContent = `${data.system.db_latency_ms} ms`;
+            document.getElementById('telemetry-queue').textContent = `${data.system.queue_latency_s.toFixed(3)}s`;
+            document.getElementById('telemetry-inference').textContent = `${data.system.recognition_latency_ms} ms`;
+
+            // Update graphs
+            cpuHistory.push(data.system.cpu_usage);
+            cpuHistory.shift();
+
+            ramHistory.push(data.system.ram_usage);
+            ramHistory.shift();
+
+            if (resourceChart) {
+                resourceChart.update('none'); // silent update
+            }
+
+        } catch (err) {
+            console.error("Error fetching system telemetry metrics:", err);
+        }
+    }
+
+    async function createSystemBackup() {
+        try {
+            const res = await fetch('/admin/backup', { method: 'POST' });
+            const data = await res.json();
+            if (data.status === "success") {
+                alert(`Backup successfully created: ${data.backup_name}`);
+                location.reload();
+            } else {
+                alert("Failed to create backup: " + data.message);
+            }
+        } catch (err) {
+            alert("Error communicating backup command.");
+        }
+    }
+
+    async function restoreSystemBackup(backupName) {
+        if (!confirm(`WARNING: Restoring backup "${backupName}" will overwrite current databases and face templates. Proceed?`)) {
+            return;
+        }
+
+        try {
+            const res = await fetch('/admin/restore', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ backup_name: backupName })
+            });
+            const data = await res.json();
+            if (data.status === "success") {
+                alert("System recovery completed successfully. Page reloading.");
+                location.reload();
+            } else {
+                alert("Recovery failed integrity or consistency validations: " + data.message);
+            }
+        } catch (err) {
+            alert("Error sending restore command.");
+        }
+    }
+
+    window.onload = () => {
+        initResourceChart();
+        systemPollInterval = setInterval(pollSystemStats, 2000);
+        pollSystemStats();
+    };
+</script>
+{% endblock %}

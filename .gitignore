@@ -1,0 +1,33 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Databases (local runtime data)
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
+
+# Biometric face samples and model artifacts
+data/faces/*
+!data/faces/.gitkeep
+data/models/*
+!data/models/.gitkeep
+data/backups/*
+!data/backups/.gitkeep
+
+# Exclude generated exports
+data/election_results_export.csv
+
+# Virtual Environments
+venv/
+.venv/
+env/
+ENV/
+
+# IDE settings
+.vscode/
+.idea/
+.project
+.pydevproject

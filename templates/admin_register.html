@@ -1,0 +1,208 @@
+{% extends 'layout.html' %}
+{% block title %}Register Voter - Raspberry Pi Zero 2W based Voting System using Facial Recognition{% endblock %}
+
+{% block content %}
+<div class="registration-container">
+    <!-- Left Column: Registration controls -->
+    <div class="glass-card" style="box-shadow: var(--shadow-blue); border-color: rgba(0, 240, 255, 0.15);">
+        <h2 style="font-size: 1.6rem; font-weight: 700; margin-bottom: 20px;">
+            <i class="fa-solid fa-user-plus" style="color: var(--accent-blue); margin-right: 10px;"></i>Voter Registration
+        </h2>
+        
+        <form id="voter-reg-form" onsubmit="startFaceCapture(event)">
+            <div class="form-group">
+                <label for="voter_id">Voter Registration ID (Unique)</label>
+                <input type="text" id="voter_id" class="form-control" placeholder="E.g., VOTE-9830-X" required>
+            </div>
+            
+            <div class="form-group" style="margin-bottom: 30px;">
+                <label for="voter_name">Full Legal Name</label>
+                <input type="text" id="voter_name" class="form-control" placeholder="E.g., Johnathan Doe" required>
+            </div>
+
+            <button type="submit" id="start-btn" class="btn btn-primary" style="width: 100%; padding: 14px; font-size: 1rem;">
+                <i class="fa-solid fa-camera" style="margin-right: 8px;"></i>Start Face Scan
+            </button>
+        </form>
+
+        <!-- Progress overlay -->
+        <div id="progress-panel" style="display: none; margin-top: 30px; border-top: 1px solid var(--border-color); padding-top: 24px;">
+            <div style="display: flex; justify-content: space-between; font-weight: 600; margin-bottom: 8px;">
+                <span id="progress-status" style="color: var(--accent-blue);">Capturing face samples...</span>
+                <span id="progress-count">0%</span>
+            </div>
+            <!-- Progress bar -->
+            <div style="width: 100%; height: 8px; background: rgba(255, 255, 255, 0.05); border-radius: 4px; overflow: hidden; margin-bottom: 24px;">
+                <div id="progress-bar-fill" style="width: 0%; height: 100%; background: linear-gradient(90deg, var(--accent-blue), var(--accent-purple)); transition: width 0.2s;"></div>
+            </div>
+
+            <!-- Thumbnail Grid (10 placeholders) -->
+            <h4 style="font-size: 0.9rem; color: var(--text-secondary); margin-bottom: 12px; text-transform: uppercase;">Biometric Sample Captures</h4>
+            <div class="capture-grid">
+                {% for i in range(10) %}
+                    <div class="sample-thumbnail" id="thumb-{{ i }}">
+                        <i class="fa-solid fa-circle-notch"></i>
+                    </div>
+                {% endblock %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Column: Registration Camera Feed -->
+    <div class="glass-card" style="display: flex; flex-direction: column; align-items: center; justify-content: center; background: #000; padding: 0; position: relative; overflow: hidden; height: 500px; border-radius: 20px;">
+        <img src="/video_feed" style="width: 100%; height: 100%; object-fit: cover;" alt="Registration Camera">
+        <!-- Overlay guides -->
+        <div class="hud-overlay">
+            <div style="position: absolute; top: 15%; left: 20%; right: 20%; bottom: 20%; border: 2px dashed rgba(255,255,255,0.25); border-radius: 100px;"></div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    let isCapturing = false;
+    let sampleIndex = 0;
+    const maxSamples = 10;
+    let voterIdVal = "";
+    let voterNameVal = "";
+
+    async function startFaceCapture(e) {
+        e.preventDefault();
+        if (isCapturing) return;
+
+        voterIdVal = document.getElementById('voter_id').value.trim();
+        voterNameVal = document.getElementById('voter_name').value.trim();
+
+        if (!voterIdVal || !voterNameVal) return;
+
+        // Reset display thumbnails
+        for (let i = 0; i < maxSamples; i++) {
+            const thumb = document.getElementById(`thumb-${i}`);
+            thumb.innerHTML = '<i class="fa-solid fa-circle-notch"></i>';
+            thumb.className = "sample-thumbnail";
+        }
+
+        // Lock form inputs
+        document.getElementById('voter_id').disabled = true;
+        document.getElementById('voter_name').disabled = true;
+        document.getElementById('start-btn').disabled = true;
+        document.getElementById('start-btn').innerHTML = '<i class="fa-solid fa-circle-notch fa-spin" style="margin-right: 8px;"></i>Scanning in progress...';
+
+        document.getElementById('progress-panel').style.display = "block";
+        updateProgress(0);
+
+        isCapturing = true;
+        sampleIndex = 0;
+
+        // Initialize session on server
+        try {
+            const initRes = await fetch('/api/register/start', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ voter_id: voterIdVal, name: voterNameVal })
+            });
+            const initData = await initRes.json();
+            
+            if (initData.status !== "success") {
+                alert("Error starting registration: " + initData.message);
+                resetForm();
+                return;
+            }
+            
+            // Start capturing samples sequentially
+            captureNextSample();
+        } catch (err) {
+            alert("Network connection error initializing registration.");
+            resetForm();
+        }
+    }
+
+    async function captureNextSample() {
+        if (sampleIndex >= maxSamples) {
+            finalizeRegistration();
+            return;
+        }
+
+        const statusText = document.getElementById('progress-status');
+        statusText.textContent = `Analyzing Sample ${sampleIndex + 1}...`;
+        statusText.style.color = "var(--accent-blue)";
+
+        const thumb = document.getElementById(`thumb-${sampleIndex}`);
+        thumb.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin" style="color: var(--accent-blue);"></i>';
+
+        try {
+            const res = await fetch(`/api/register/capture?sample_idx=${sampleIndex}`);
+            const data = await res.json();
+
+            if (data.status === "success") {
+                // Flash thumb green
+                thumb.className = "sample-thumbnail filled";
+                // Show miniature checkmark
+                thumb.innerHTML = '<i class="fa-solid fa-circle-check" style="color: var(--accent-success); font-size: 1.25rem;"></i>';
+                
+                sampleIndex++;
+                updateProgress((sampleIndex / maxSamples) * 100);
+                
+                // Wait briefly before capturing the next sample (to capture different angles/expressions)
+                setTimeout(captureNextSample, 250);
+            } else {
+                // Failed to detect face, retry same index
+                statusText.textContent = "Face not found. Look straight and hold still.";
+                statusText.style.color = "var(--accent-warning)";
+                thumb.innerHTML = '<i class="fa-solid fa-triangle-exclamation" style="color: var(--accent-warning);"></i>';
+                
+                // Retry same index after 1 second
+                setTimeout(captureNextSample, 1000);
+            }
+        } catch (err) {
+            statusText.textContent = "Connection lost. Retrying...";
+            setTimeout(captureNextSample, 1500);
+        }
+    }
+
+    function updateProgress(pct) {
+        document.getElementById('progress-bar-fill').style.width = `${pct}%`;
+        document.getElementById('progress-count').textContent = `${Math.round(pct)}%`;
+    }
+
+    async function finalizeRegistration() {
+        const statusText = document.getElementById('progress-status');
+        statusText.textContent = "Rebuilding LBPH Biometric Model...";
+        statusText.style.color = "var(--accent-purple)";
+
+        try {
+            const res = await fetch('/api/register/submit', { method: 'POST' });
+            const data = await res.json();
+
+            if (data.status === "success") {
+                statusText.textContent = "Registration Completed Successfully!";
+                statusText.style.color = "var(--accent-success)";
+                
+                // Show big checkmark overlay in camera panel or form
+                setTimeout(() => {
+                    alert(`Voter "${voterNameVal}" has been registered and verified successfully.`);
+                    resetForm();
+                }, 1000);
+            } else {
+                alert("Model training failed: " + data.message);
+                resetForm();
+            }
+        } catch (err) {
+            alert("Network connection error finalizing model training.");
+            resetForm();
+        }
+    }
+
+    function resetForm() {
+        isCapturing = false;
+        sampleIndex = 0;
+        document.getElementById('voter-reg-form').reset();
+        document.getElementById('voter_id').disabled = false;
+        document.getElementById('voter_name').disabled = false;
+        document.getElementById('start-btn').disabled = false;
+        document.getElementById('start-btn').innerHTML = '<i class="fa-solid fa-camera" style="margin-right: 8px;"></i>Start Face Scan';
+        document.getElementById('progress-panel').style.display = "none";
+    }
+</script>
+{% endblock %}

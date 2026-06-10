@@ -1,0 +1,88 @@
+{% extends 'layout.html' %}
+{% block title %}Voters Management - Raspberry Pi Zero 2W based Voting System using Facial Recognition{% endblock %}
+
+{% block content %}
+<div class="glass-card" style="box-shadow: var(--shadow-blue); border-color: rgba(0, 240, 255, 0.15); margin-bottom: 30px;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+        <h2 style="font-size: 1.6rem; font-weight: 700;">
+            <i class="fa-solid fa-users-gear" style="color: var(--accent-blue); margin-right: 10px;"></i>Registered Voters List
+        </h2>
+        
+        <a href="/admin/register" class="btn btn-primary">
+            <i class="fa-solid fa-user-plus" style="margin-right: 6px;"></i>Register New Voter
+        </a>
+    </div>
+
+    <!-- Voter table -->
+    <div class="table-container">
+        {% if voters %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>Voter ID</th>
+                        <th>Full Name</th>
+                        <th>Status</th>
+                        <th>Registered Date</th>
+                        <th style="text-align: right;">Action</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for voter in voters %}
+                        <tr id="row-{{ voter.voter_id }}">
+                            <td>{{ voter.id }}</td>
+                            <td><code style="color: var(--accent-blue);">{{ voter.voter_id }}</code></td>
+                            <td style="font-weight: 600;">{{ voter.name }}</td>
+                            <td>
+                                {% if voter.has_voted == 1 %}
+                                    <span class="badge badge-success"><i class="fa-solid fa-check" style="margin-right: 4px;"></i>Voted</span>
+                                {% else %}
+                                    <span class="badge badge-warning"><i class="fa-solid fa-hourglass-start" style="margin-right: 4px;"></i>Eligible</span>
+                                {% endif %}
+                            </td>
+                            <td style="color: var(--text-secondary);">{{ voter.created_at }}</td>
+                            <td style="text-align: right;">
+                                <button class="btn btn-danger" onclick="deleteVoter('{{ voter.voter_id }}')" style="padding: 6px 12px; font-size: 0.8rem;">
+                                    <i class="fa-solid fa-trash-can" style="margin-right: 4px;"></i>Delete
+                                </button>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        {% else %}
+            <div style="text-align: center; padding: 40px 20px; color: var(--text-secondary);">
+                <i class="fa-solid fa-users-slash" style="font-size: 3rem; margin-bottom: 16px; color: rgba(255,255,255,0.08);"></i>
+                <p>No registered voters found. Use the registration portal to add voters.</p>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    async function deleteVoter(voterId) {
+        if (!confirm(`Are you sure you want to delete voter ID "${voterId}"? This will delete all facial capture snapshots and rebuild the recognition model.`)) {
+            return;
+        }
+
+        try {
+            const res = await fetch(`/admin/voters/delete/${voterId}`, { method: 'POST' });
+            const data = await res.json();
+            
+            if (data.status === "success") {
+                const row = document.getElementById(`row-${voterId}`);
+                if (row) {
+                    row.remove();
+                }
+                alert("Voter deleted successfully.");
+            } else {
+                alert("Failed to delete voter: " + data.message);
+            }
+        } catch (err) {
+            alert("Error connecting to server to delete voter.");
+        }
+    }
+</script>
+{% endblock %}

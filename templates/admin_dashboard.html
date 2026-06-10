@@ -1,0 +1,294 @@
+{% extends 'layout.html' %}
+{% block title %}Admin Dashboard - Raspberry Pi Zero 2W based Voting System using Facial Recognition{% endblock %}
+
+{% block content %}
+<!-- Page title -->
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+    <div>
+        <h1 style="font-size: 2rem; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 4px;">Election Command Center</h1>
+        <p style="color: var(--text-secondary); font-size: 0.95rem;">Real-time vote tallies, turnout percentages, and administrative actions.</p>
+    </div>
+    
+    <div style="display: flex; gap: 12px; align-items: center;">
+        <span class="badge badge-info" id="status-badge" style="font-size: 0.9rem; padding: 6px 12px;">
+            ELECTION: {{ results.get('election_state', 'PREPARATION') }}
+        </span>
+        <button class="btn btn-secondary" onclick="exportResults()">
+            <i class="fa-solid fa-file-export" style="margin-right: 6px;"></i>Export CSV
+        </button>
+    </div>
+</div>
+
+<!-- Summary cards -->
+<div class="dashboard-grid">
+    <!-- Total Registered -->
+    <div class="glass-card stat-card">
+        <div class="stat-info">
+            <h3>Registered Voters</h3>
+            <div class="stat-value" id="val-total-voters">{{ results.total_voters }}</div>
+        </div>
+        <div class="stat-icon blue">
+            <i class="fa-solid fa-users"></i>
+        </div>
+    </div>
+
+    <!-- Votes Cast -->
+    <div class="glass-card stat-card">
+        <div class="stat-info">
+            <h3>Total Votes Cast</h3>
+            <div class="stat-value" id="val-votes-cast">{{ results.votes_cast }}</div>
+        </div>
+        <div class="stat-icon purple">
+            <i class="fa-solid fa-check-to-slot"></i>
+        </div>
+    </div>
+
+    <!-- Turnout Percentage -->
+    <div class="glass-card stat-card">
+        <div class="stat-info">
+            <h3>Turnout Percentage</h3>
+            <div class="stat-value" id="val-turnout">{{ results.turnout_pct }}%</div>
+        </div>
+        <div class="stat-icon success">
+            <i class="fa-solid fa-chart-pie"></i>
+        </div>
+    </div>
+
+    <!-- System State -->
+    <div class="glass-card stat-card">
+        <div class="stat-info">
+            <h3>Node State</h3>
+            <div class="stat-value" id="val-health-state">LOADING</div>
+        </div>
+        <div class="stat-icon warning" id="val-health-icon">
+            <i class="fa-solid fa-server"></i>
+        </div>
+    </div>
+</div>
+
+<!-- Main Row: Charts and controls -->
+<div class="metrics-row">
+    <!-- Chart: Results tally -->
+    <div class="glass-card">
+        <h3 style="margin-bottom: 20px; font-weight: 700;">Live Voting Tallies</h3>
+        <div class="chart-wrapper">
+            <canvas id="resultsChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Controls panel -->
+    <div class="glass-card" style="display: flex; flex-direction: column; gap: 20px;">
+        <h3 style="font-weight: 700;">Election Management</h3>
+        
+        <!-- State controller -->
+        <div>
+            <label style="display:block; font-size:0.85rem; color:var(--text-secondary); text-transform:uppercase; margin-bottom:8px; font-weight:600;">Set Election State</label>
+            <select class="form-control" id="election-state-select" onchange="changeElectionState(this.value)">
+                <option value="PREPARATION">PREPARATION</option>
+                <option value="ACTIVE">ACTIVE</option>
+                <option value="PAUSED">PAUSED</option>
+                <option value="CLOSED">CLOSED</option>
+            </select>
+            <small style="color:var(--text-secondary); display:block; margin-top:6px;">
+                Note: Voters can only authenticate and cast ballots when the state is set to ACTIVE.
+            </small>
+        </div>
+
+        <hr style="border: 0; border-top: 1px solid var(--border-color);">
+
+        <!-- Virtual Simulator -->
+        <div>
+            <label style="display:block; font-size:0.85rem; color:var(--text-secondary); text-transform:uppercase; margin-bottom:8px; font-weight:600;">Hardware Input Emulator</label>
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 8px;">
+                <button class="btn btn-secondary" onclick="simulateButtonPress('A')">Btn 1 (A)</button>
+                <button class="btn btn-secondary" onclick="simulateButtonPress('B')">Btn 2 (B)</button>
+                <button class="btn btn-secondary" onclick="simulateButtonPress('C')">Btn 3 (C)</button>
+            </div>
+            <small style="color:var(--text-secondary); display:block; margin-top:6px;">
+                Simulates physical button presses for voter booth selection.
+            </small>
+        </div>
+
+        <hr style="border: 0; border-top: 1px solid var(--border-color);">
+
+        <!-- Reset controls -->
+        <div style="margin-top: auto;">
+            <button class="btn btn-danger" onclick="triggerElectionReset()" style="width: 100%;">
+                <i class="fa-solid fa-triangle-exclamation" style="margin-right: 8px;"></i>Emergency Reset Election
+            </button>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    let resultsChart = null;
+    let dashboardInterval = null;
+
+    function initChart() {
+        const ctx = document.getElementById('resultsChart').getContext('2d');
+        resultsChart = new Chart(ctx, {
+            type: 'bar',
+            data: {
+                labels: ['Alice Smith (A)', 'Bob Jones (B)', 'Charlie Brown (C)'],
+                datasets: [{
+                    label: 'Ballots Cast',
+                    data: [
+                        {{ results.candidates.get('A', {}).get('votes', 0) }},
+                        {{ results.candidates.get('B', {}).get('votes', 0) }},
+                        {{ results.candidates.get('C', {}).get('votes', 0) }}
+                    ],
+                    backgroundColor: [
+                        'rgba(0, 240, 255, 0.45)',
+                        'rgba(157, 78, 221, 0.45)',
+                        'rgba(160, 174, 192, 0.45)'
+                    ],
+                    borderColor: [
+                        '#00f0ff',
+                        '#9d4edd',
+                        '#a0aec0'
+                    ],
+                    borderWidth: 1.5,
+                    borderRadius: 6
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: { stepSize: 1, color: '#a0aec0' },
+                        grid: { color: 'rgba(255, 255, 255, 0.05)' }
+                    },
+                    x: {
+                        ticks: { color: '#a0aec0' },
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+    }
+
+    async function refreshDashboard() {
+        try {
+            const res = await fetch('/api/metrics');
+            const data = await res.json();
+
+            // Update stats
+            document.getElementById('val-total-voters').textContent = data.election.total_voters;
+            document.getElementById('val-votes-cast').textContent = data.election.votes_cast;
+            document.getElementById('val-turnout').textContent = `${data.election.turnout_pct}%`;
+
+            // Update election state select box if not actively modifying
+            const selectEl = document.getElementById('election-state-select');
+            if (document.activeElement !== selectEl) {
+                selectEl.value = data.election.state;
+            }
+            document.getElementById('status-badge').textContent = `ELECTION: ${data.election.state}`;
+
+            // Update charts
+            if (resultsChart) {
+                resultsChart.data.datasets[0].data = [
+                    data.election.candidates.A.votes,
+                    data.election.candidates.B.votes,
+                    data.election.candidates.C.votes
+                ];
+                resultsChart.update();
+            }
+
+            // Update health status
+            const healthVal = document.getElementById('val-health-state');
+            const healthIcon = document.getElementById('val-health-icon');
+            
+            healthVal.textContent = data.system.status;
+            if (data.system.status === "RUNNING") {
+                healthVal.className = "stat-value";
+                healthVal.style.color = "var(--accent-success)";
+                healthIcon.className = "stat-icon success";
+            } else if (data.system.status === "DEGRADED") {
+                healthVal.className = "stat-value";
+                healthVal.style.color = "var(--accent-warning)";
+                healthIcon.className = "stat-icon warning";
+            } else {
+                healthVal.className = "stat-value";
+                healthVal.style.color = "var(--accent-danger)";
+                healthIcon.className = "stat-icon danger";
+            }
+
+        } catch (err) {
+            console.error("Failed to refresh dashboard statistics:", err);
+        }
+    }
+
+    async function changeElectionState(newState) {
+        try {
+            const res = await fetch('/admin/change_state', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ state: newState })
+            });
+            const data = await res.json();
+            if (data.status === "success") {
+                document.getElementById('status-badge').textContent = `ELECTION: ${newState}`;
+            } else {
+                alert("Failed to modify state: " + data.message);
+            }
+        } catch (err) {
+            alert("Network error updating election state.");
+        }
+    }
+
+    async function simulateButtonPress(candidateId) {
+        try {
+            const res = await fetch('/admin/simulate_vote', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ candidate_id: candidateId })
+            });
+            const data = await res.json();
+            if (data.status !== "success") {
+                alert("Simulated press blocked: " + data.message);
+            }
+        } catch (err) {
+            alert("Error sending simulated input.");
+        }
+    }
+
+    async function triggerElectionReset() {
+        if (!confirm("WARNING: This will delete ALL votes and reset voter flags. This action is irreversible. Proceed?")) {
+            return;
+        }
+
+        try {
+            const res = await fetch('/admin/reset', { method: 'POST' });
+            const data = await res.json();
+            if (data.status === "success") {
+                alert("Election results have been successfully wiped.");
+                location.reload();
+            } else {
+                alert("Failed to reset election: " + data.message);
+            }
+        } catch (err) {
+            alert("Error clearing database.");
+        }
+    }
+
+    function exportResults() {
+        window.location.href = "/admin/export";
+    }
+
+    window.onload = () => {
+        initChart();
+        // Load initial election state
+        document.getElementById('election-state-select').value = "{{ results.get('election_state', 'PREPARATION') }}";
+        // Start dashboard updater
+        dashboardInterval = setInterval(refreshDashboard, 2000);
+        refreshDashboard();
+    };
+</script>
+{% endblock %}

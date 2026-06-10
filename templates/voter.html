@@ -1,0 +1,362 @@
+{% extends 'layout.html' %}
+{% block title %}Voter Terminal - Raspberry Pi Zero 2W based Voting System using Facial Recognition{% endblock %}
+
+{% block content %}
+<div class="voter-layout">
+    <!-- 1. Header Banner -->
+    <div style="text-align: center; margin-bottom: 10px;">
+        <h1 style="font-size: 2.2rem; font-weight: 800; letter-spacing: -0.5px; margin-bottom: 6px;">Secure Voting Portal</h1>
+        <p style="color: var(--text-secondary); font-size: 1rem;">Fully offline, audited biometric authentication booth.</p>
+    </div>
+
+    <!-- 2. System Status Banners (e.g. Preparation / Paused / Closed warning) -->
+    <div id="election-status-alert" class="badge badge-warning" style="width: 100%; display: none; padding: 14px; font-size: 1.05rem; border-radius: 10px; margin-bottom: 20px;">
+        <i class="fa-solid fa-circle-exclamation" style="margin-right: 8px;"></i>
+        <span id="election-status-text">Election is currently locked.</span>
+    </div>
+
+    <!-- 3. Face Authentication View (Active during IDLE / AUTHENTICATING states) -->
+    <div id="auth-panel" class="glass-card" style="width: 100%; text-align: center; border-color: rgba(0, 240, 255, 0.2);">
+        <div class="camera-hud-container" style="margin: 0 auto 20px auto;">
+            <!-- Processed MJPEG camera feed -->
+            <img src="/video_feed" class="camera-feed" alt="Camera Stream">
+            
+            <!-- Custom HTML Overlay HUD -->
+            <div class="hud-overlay">
+                <!-- Scanning Frame Circle/Box -->
+                <div class="hud-scanner" id="hud-scanner-element"></div>
+                
+                <!-- Info overlay -->
+                <div class="hud-status-banner">
+                    <div>
+                        <div class="hud-title" id="stage-title">System Status</div>
+                        <div class="hud-desc" id="stage-desc">Positioning Camera Feed...</div>
+                    </div>
+                    <div style="font-size: 1.5rem; color: var(--accent-blue);" id="stage-icon">
+                        <i class="fa-solid fa-spinner fa-spin"></i>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div style="max-width: 500px; margin: 0 auto;">
+            <p id="instruction-subtext" style="color: var(--text-secondary); font-size: 0.95rem;">Please look directly at the camera to begin. The system executes fully offline, ensuring complete privacy.</p>
+        </div>
+    </div>
+
+    <!-- 4. Voting Panel View (Unlocked after successful authentication) -->
+    <div id="voting-panel" class="glass-card" style="width: 100%; display: none; box-shadow: var(--shadow-blue); border-color: var(--accent-blue); position: relative;">
+        <!-- Session Expiry Countdown Indicator -->
+        <div class="countdown-bar">
+            <div id="timer-bar" class="countdown-fill"></div>
+        </div>
+
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 30px;">
+            <div>
+                <h2 style="font-size: 1.6rem; font-weight: 700;">Welcome, <span id="voter-name" style="color: var(--accent-blue);">Authorized Voter</span></h2>
+                <p style="color: var(--text-secondary); font-size: 0.95rem;">Select your candidate by pressing a physical button (1, 2, 3) or clicking below.</p>
+            </div>
+            <div class="badge badge-info" style="font-size: 0.95rem; padding: 8px 14px;">
+                <i class="fa-regular fa-clock" style="margin-right: 6px;"></i>
+                Expires in <span id="timer-sec">30</span>s
+            </div>
+        </div>
+
+        <div class="voting-container">
+            <!-- Candidate A -->
+            <div class="glass-card candidate-card" id="card-A">
+                <div class="candidate-letter">A</div>
+                <h3 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 4px;">Alice Smith</h3>
+                <p style="color: var(--accent-blue); font-size: 0.85rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 20px;">Progressive Party</p>
+                <button class="btn btn-primary btn-vote-trigger" onclick="submitVirtualVote('A')">
+                    Vote Candidate A
+                </button>
+            </div>
+
+            <!-- Candidate B -->
+            <div class="glass-card candidate-card" id="card-B">
+                <div class="candidate-letter">B</div>
+                <h3 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 4px;">Bob Jones</h3>
+                <p style="color: var(--accent-purple); font-size: 0.85rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 20px;">Conservative Coalition</p>
+                <button class="btn btn-primary btn-vote-trigger" onclick="submitVirtualVote('B')" style="background: linear-gradient(135deg, var(--accent-purple), #6366f1)">
+                    Vote Candidate B
+                </button>
+            </div>
+
+            <!-- Candidate C -->
+            <div class="glass-card candidate-card" id="card-C">
+                <div class="candidate-letter">C</div>
+                <h3 style="font-size: 1.25rem; font-weight: 700; margin-bottom: 4px;">Charlie Brown</h3>
+                <p style="color: var(--text-secondary); font-size: 0.85rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 20px;">Independent Union</p>
+                <button class="btn btn-primary btn-vote-trigger" onclick="submitVirtualVote('C')" style="background: linear-gradient(135deg, #4b5563, #374151)">
+                    Vote Candidate C
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+    let pollInterval = null;
+    let countdownInterval = null;
+    let isTransitioning = false;
+    let lastState = "IDLE";
+
+    function startPolling() {
+        pollInterval = setInterval(async () => {
+            try {
+                const res = await fetch('/api/voting_status');
+                const data = await res.json();
+                
+                updateUIState(data);
+            } catch (err) {
+                console.error("Error polling voting status:", err);
+            }
+        }, 500);
+    }
+
+    function updateUIState(data) {
+        const authPanel = document.getElementById('auth-panel');
+        const votingPanel = document.getElementById('voting-panel');
+        const alertBanner = document.getElementById('election-status-alert');
+        const alertText = document.getElementById('election-status-text');
+
+        // Check overall election state lock
+        if (data.election_state !== "ACTIVE") {
+            alertBanner.style.display = "block";
+            alertText.textContent = `Voting Locked: Election is currently in ${data.election_state} state.`;
+            authPanel.style.opacity = "0.5";
+            authPanel.style.pointerEvents = "none";
+            votingPanel.style.display = "none";
+            return;
+        } else {
+            alertBanner.style.display = "none";
+            authPanel.style.opacity = "1";
+            authPanel.style.pointerEvents = "auto";
+        }
+
+        const state = data.engine_state;
+        const livenessStage = data.liveness_stage;
+        
+        // Prevent interrupting successful screens or failures
+        if (isTransitioning) return;
+
+        // UI state transitions
+        if (state === "IDLE" || state === "AUTHENTICATING") {
+            authPanel.style.display = "block";
+            votingPanel.style.display = "none";
+            
+            // Clear countdown timers
+            clearInterval(countdownInterval);
+
+            // Update overlay text based on liveness stage
+            updateHUDOverlay(state, livenessStage, data.uncertain_attempts);
+        }
+        else if (state === "AUTHORIZED") {
+            if (lastState !== "AUTHORIZED") {
+                // Transitioning to authorized screen
+                authPanel.style.display = "none";
+                votingPanel.style.display = "block";
+                document.getElementById('voter-name').textContent = data.authorized_voter || "Authorized Voter";
+                startSessionCountdown(data.elapsed_s);
+            }
+        }
+        else if (state === "VOTE_CASTING") {
+            authPanel.style.display = "none";
+            votingPanel.style.display = "block";
+            // Disable voting inputs
+            disableVotingInterface("Recording ballot... Please stand by.");
+        }
+        else if (state === "SUCCESS") {
+            showSuccessScreen();
+        }
+        else if (state === "FAILED") {
+            showFailureScreen("Authentication failed or duplicate voting detected.");
+        }
+
+        lastState = state;
+    }
+
+    function updateHUDOverlay(engineState, stage, uncertainAttempts) {
+        const titleEl = document.getElementById('stage-title');
+        const descEl = document.getElementById('stage-desc');
+        const iconEl = document.getElementById('stage-icon');
+        const scannerEl = document.getElementById('hud-scanner-element');
+        const subtextEl = document.getElementById('instruction-subtext');
+
+        // Reset scanning class
+        scannerEl.style.borderColor = "rgba(0, 240, 255, 0.4)";
+
+        if (engineState === "IDLE") {
+            titleEl.textContent = "Biometric Lock";
+            descEl.textContent = "Looking for Voter Face...";
+            iconEl.innerHTML = '<i class="fa-solid fa-expand fa-pulse"></i>';
+            subtextEl.textContent = "Look into the camera. The system will start biometric scanning automatically.";
+            return;
+        }
+
+        // Processing stages
+        if (stage === "TEXTURE") {
+            titleEl.textContent = "Security Layer 1";
+            descEl.textContent = "Analyzing Face Texture...";
+            iconEl.innerHTML = '<i class="fa-solid fa-fingerprint fa-fade"></i>';
+            subtextEl.textContent = "Checking for anti-spoofing printed photos or digital displays.";
+        }
+        else if (stage === "BLINK") {
+            titleEl.textContent = "Security Layer 2";
+            descEl.textContent = "Liveness: Blink your eyes now";
+            iconEl.innerHTML = '<i class="fa-regular fa-eye-slash fa-bounce"></i>';
+            scannerEl.style.borderColor = "var(--accent-purple)";
+            subtextEl.textContent = "Cooperative validation: please blink your eyes clearly in front of the lens.";
+        }
+        else if (stage === "TURN_LEFT") {
+            titleEl.textContent = "Security Layer 3";
+            descEl.textContent = "Motion: Turn your head LEFT";
+            iconEl.innerHTML = '<i class="fa-solid fa-arrow-left fa-beat"></i>';
+            subtextEl.textContent = "Slowly turn your face slightly to the left to measure head rotation.";
+        }
+        else if (stage === "TURN_RIGHT") {
+            titleEl.textContent = "Security Layer 4";
+            descEl.textContent = "Motion: Turn your head RIGHT";
+            iconEl.innerHTML = '<i class="fa-solid fa-arrow-right fa-beat"></i>';
+            subtextEl.textContent = "Slowly turn your face slightly to the right to verify 3D volume.";
+        }
+        else if (stage === "COMPLETE") {
+            titleEl.textContent = "Processing";
+            descEl.textContent = "Resolving authentication records...";
+            iconEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+            scannerEl.style.borderColor = "var(--accent-success)";
+        }
+
+        if (uncertainAttempts > 0) {
+            titleEl.textContent = `RETRY ATTEMPT ${uncertainAttempts}/3`;
+            descEl.textContent = "Face Position Uncertain. Center face and hold still.";
+            descEl.style.color = "var(--accent-warning)";
+            iconEl.innerHTML = '<i class="fa-solid fa-circle-info fa-beat" style="color: var(--accent-warning)"></i>';
+        } else {
+            descEl.style.color = "var(--text-primary)";
+        }
+    }
+
+    function startSessionCountdown(elapsedSeconds) {
+        clearInterval(countdownInterval);
+        
+        const maxDuration = 30.0;
+        let elapsed = elapsedSeconds || 0.0;
+        
+        const barFill = document.getElementById('timer-bar');
+        const timerSec = document.getElementById('timer-sec');
+
+        const updateTimer = () => {
+            const remaining = Math.max(0, maxDuration - elapsed);
+            const percent = (remaining / maxDuration) * 100.0;
+            
+            barFill.style.width = `${percent}%`;
+            timerSec.textContent = Math.ceil(remaining);
+            
+            if (remaining <= 0) {
+                clearInterval(countdownInterval);
+            }
+            elapsed += 0.2;
+        };
+
+        updateTimer();
+        countdownInterval = setInterval(updateTimer, 200);
+    }
+
+    function disableVotingInterface(msg) {
+        document.querySelectorAll('.btn-vote-trigger').forEach(b => b.disabled = true);
+        document.getElementById('voter-name').textContent = msg;
+    }
+
+    async function submitVirtualVote(candidateId) {
+        isTransitioning = true;
+        disableVotingInterface("Casting ballot...");
+        
+        // Highlight chosen card
+        document.getElementById(`card-${candidateId}`).classList.add('active-vote');
+
+        try {
+            const res = await fetch('/api/cast_vote', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ candidate_id: candidateId })
+            });
+            const data = await res.json();
+            
+            if (data.status === "success") {
+                showSuccessScreen();
+            } else {
+                showFailureScreen(data.message || "Failed to submit ballot.");
+            }
+        } catch (err) {
+            showFailureScreen("Connection error submitting ballot.");
+        }
+    }
+
+    function showSuccessScreen() {
+        isTransitioning = true;
+        clearInterval(countdownInterval);
+        
+        const votingPanel = document.getElementById('voting-panel');
+        votingPanel.innerHTML = `
+            <div style="text-align: center; padding: 40px 20px;">
+                <div style="width: 80px; height: 80px; border-radius: 50%; background: rgba(46, 204, 113, 0.15); border: 2px solid var(--accent-success); color: var(--accent-success); display: flex; align-items: center; justify-content: center; font-size: 3rem; margin: 0 auto 24px auto;">
+                    <i class="fa-solid fa-circle-check"></i>
+                </div>
+                <h2 style="font-size: 2rem; font-weight: 800; margin-bottom: 10px;">Ballot Recorded Successfully</h2>
+                <p style="color: var(--text-secondary); max-width: 500px; margin: 0 auto 20px auto;">
+                    Your vote has been written to the database anonymously. Your voter record has been locked to prevent duplicate votes.
+                </p>
+                <div class="badge badge-success">Session Complete</div>
+            </div>
+        `;
+        
+        setTimeout(() => {
+            location.reload();
+        }, 3000);
+    }
+
+    function showFailureScreen(reason) {
+        isTransitioning = true;
+        clearInterval(countdownInterval);
+        
+        const votingPanel = document.getElementById('voting-panel');
+        votingPanel.innerHTML = `
+            <div style="text-align: center; padding: 40px 20px; border-color: var(--accent-danger);">
+                <div style="width: 80px; height: 80px; border-radius: 50%; background: rgba(231, 76, 60, 0.15); border: 2px solid var(--accent-danger); color: var(--accent-danger); display: flex; align-items: center; justify-content: center; font-size: 3rem; margin: 0 auto 24px auto;">
+                    <i class="fa-solid fa-circle-xmark"></i>
+                </div>
+                <h2 style="font-size: 2rem; font-weight: 800; margin-bottom: 10px; color: #ff8a80;">Transaction Blocked</h2>
+                <p style="color: var(--text-secondary); max-width: 500px; margin: 0 auto 20px auto;">
+                    ${reason}
+                </p>
+                <div class="badge badge-danger">Access Denied</div>
+            </div>
+        `;
+        
+        setTimeout(() => {
+            location.reload();
+        }, 4000);
+    }
+
+    // Keyboard simulation callback
+    window.addEventListener('keydown', (e) => {
+        // Only trigger if terminal is authorized and not currently submitting
+        if (lastState === "AUTHORIZED" && !isTransitioning) {
+            if (e.key === '1') {
+                submitVirtualVote('A');
+            } else if (e.key === '2') {
+                submitVirtualVote('B');
+            } else if (e.key === '3') {
+                submitVirtualVote('C');
+            }
+        }
+    });
+
+    // Start polling on page load
+    window.onload = startPolling;
+</script>
+{% endblock %}

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Secure Voting System{% endblock %}</title>
+    
+    <!-- Google Fonts & FontAwesome -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <!-- Custom CSS -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    
+    <!-- Chart.js (Loaded only where needed, but available globally) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    {% block extra_head %}{% endblock %}
+</head>
+<body>
+    <header>
+        <div class="logo">
+            <i class="fa-solid fa-check-to-slot"></i>
+            <span>Voting System</span>
+        </div>
+        <nav>
+            <a href="/" class="{% if request.path == '/' %}active{% endif %}">
+                <i class="fa-solid fa-user-shield"></i> Voting Station
+            </a>
+            {% if session.get('admin_logged_in') %}
+                <a href="/admin" class="{% if request.path == '/admin' %}active{% endif %}">
+                    <i class="fa-solid fa-chart-line"></i> Dashboard
+                </a>
+                <a href="/admin/register" class="{% if request.path == '/admin/register' %}active{% endif %}">
+                    <i class="fa-solid fa-user-plus"></i> Register
+                </a>
+                <a href="/admin/voters" class="{% if request.path == '/admin/voters' %}active{% endif %}">
+                    <i class="fa-solid fa-users-gear"></i> Voters
+                </a>
+                <a href="/admin/system" class="{% if request.path == '/admin/system' %}active{% endif %}">
+                    <i class="fa-solid fa-microchip"></i> System Health
+                </a>
+                <a href="/admin/logs" class="{% if request.path == '/admin/logs' %}active{% endif %}">
+                    <i class="fa-solid fa-shield-halved"></i> Audit Trail
+                </a>
+                <a href="/admin/logout" style="color: var(--accent-danger)">
+                    <i class="fa-solid fa-right-from-bracket"></i> Logout
+                </a>
+            {% else %}
+                <a href="/admin/login" class="{% if request.path == '/admin/login' %}active{% endif %}">
+                    <i class="fa-solid fa-lock"></i> Admin Login
+                </a>
+            {% endif %}
+        </nav>
+    </header>
+
+    <div class="container">
+        {% block content %}{% endblock %}
+    </div>
+
+    {% block extra_scripts %}{% endblock %}
+</body>
+</html>
